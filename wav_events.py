@@ -1,11 +1,13 @@
 """Read short WAV clips and run the same event detector used for live capture."""
 
+from dataclasses import dataclass
 from pathlib import Path
 import wave
 
 import numpy as np
 
 from sound_events import EVENT_INTERVAL_SECONDS, EVENT_WINDOW_SECONDS
+from spectrum import MAX_FREQUENCY, Spectrum
 
 
 MAX_DURATION_SECONDS = 30
@@ -53,6 +55,46 @@ def detect_windows(detector, waveform, rate):
 def analyze_wav(detector, path):
     waveform, rate = load_wave(path)
     return list(detect_windows(detector, waveform, rate))
+
+
+@dataclass
+class WavAnalysis:
+    samples: np.ndarray
+    rate: int
+    windows: list
+    spectrum: Spectrum
+    mel: np.ndarray
+
+    @property
+    def duration(self):
+        return len(self.samples) / self.rate
+
+    def fft_at(self, seconds):
+        center = min(len(self.samples), max(0, round(seconds * self.rate)))
+        half = self.spectrum.size // 2
+        start = center - half
+        end = center + half
+        frame = self.samples[max(0, start):min(len(self.samples), end)]
+        frame = np.pad(frame, (max(0, -start), max(0, end - len(self.samples))))
+        return self.spectrum.magnitude_db(self.spectrum.transform(frame))
+
+
+def inspect_wav(detector, path):
+    samples, rate = load_wave(path)
+    spectrum = Spectrum(rate, min(MAX_FREQUENCY, rate / 2))
+    columns = (len(samples) + spectrum.hop - 1) // spectrum.hop
+
+    # Keep the spectrogram columns evenly aligned to the full WAV timeline.
+    centers = ((np.arange(columns) + 0.5) * len(samples) / columns).astype(int)
+    offsets = np.arange(spectrum.size)
+    padded = np.pad(samples, (spectrum.size // 2, spectrum.size // 2))
+    blocks = []
+    for first in range(0, columns, 32):
+        frames = padded[centers[first:first + 32, None] + offsets]
+        blocks.append(spectrum.mel_db(spectrum.transform(frames)))
+
+    windows = list(detect_windows(detector, samples, rate))
+    return WavAnalysis(samples, rate, windows, spectrum, np.concatenate(blocks, axis=1))
 
 
 def highest_scores(windows):

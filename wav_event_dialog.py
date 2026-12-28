@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from sound_events import MIN_SCORE
-from wav_events import SAMPLE_DIR, SAMPLES, WavReadError, analyze_wav, highest_scores, summarize
+from wav_events import SAMPLE_DIR, SAMPLES, WavReadError, highest_scores, inspect_wav, summarize
+from wav_plots import WavPlots
 
 
 class WavEventDialog:
@@ -14,13 +15,15 @@ class WavEventDialog:
         self.detector = detector
         self.future = None
         self.poll_id = None
+        self.rows = {}
         self.samples = {label: SAMPLE_DIR / file for label, file in SAMPLES.items()
                         if (SAMPLE_DIR / file).is_file()}
 
         self.window = tk.Toplevel(parent)
         self.window.title("WAV sound events")
         self.window.transient(parent)
-        self.window.minsize(540, 350)
+        self.window.geometry("1010x690")
+        self.window.minsize(820, 595)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.bind("<Escape>", lambda _event: self.close())
         body = ttk.Frame(self.window, padding=16)
@@ -44,25 +47,40 @@ class WavEventDialog:
         self.summary = ttk.Label(body, text="", wraplength=500)
         self.summary.grid(row=2, column=0, sticky="w", pady=(0, 8))
 
-        table = ttk.Frame(body)
-        table.grid(row=3, column=0, sticky="nsew")
+        workspace = ttk.Frame(body)
+        workspace.grid(row=3, column=0, sticky="nsew")
+        workspace.columnconfigure(0, weight=1, minsize=430)
+        workspace.columnconfigure(1, minsize=300)
+        workspace.rowconfigure(0, weight=1)
+        timeline = ttk.Frame(workspace)
+        timeline.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        side = ttk.Frame(workspace)
+        side.grid(row=0, column=1, sticky="nsew")
+        side.rowconfigure(1, weight=1)
+        side.rowconfigure(4, weight=1)
+        self.plots = WavPlots(timeline, side, self.seek)
+        ttk.Label(side, text="Analysis windows").grid(row=3, column=0, sticky="w", pady=(3, 4))
+
+        table = ttk.Frame(side)
+        table.grid(row=4, column=0, sticky="nsew")
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
         self.results = ttk.Treeview(table, columns=("window", "event", "score"), show="headings", height=9)
         self.results.heading("window", text="Time window (s)")
         self.results.heading("event", text="Sound event")
-        self.results.heading("score", text="Model score")
-        self.results.column("window", width=145, stretch=False)
-        self.results.column("event", width=230)
-        self.results.column("score", width=105, stretch=False, anchor="e")
+        self.results.heading("score", text="Score")
+        self.results.column("window", width=112, stretch=False)
+        self.results.column("event", width=116)
+        self.results.column("score", width=59, stretch=False, anchor="e")
         self.results.grid(row=0, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.results.yview)
         scroll.grid(row=0, column=1, sticky="ns")
         self.results.configure(yscrollcommand=scroll.set)
+        self.results.bind("<<TreeviewSelect>>", self.select_result)
 
         footer = ttk.Frame(body)
         footer.grid(row=4, column=0, sticky="ew", pady=(12, 0))
-        ttk.Label(footer, text=f"Scores shown at or above {MIN_SCORE:.0%}. Analysis runs locally.").pack(side="left")
+        ttk.Label(footer, text=f"Click a plot or event to move the FFT cursor. Scores shown at or above {MIN_SCORE:.0%}.").pack(side="left")
         ttk.Button(footer, text="Close", command=self.close).pack(side="right")
 
         self.window.wait_visibility()
@@ -86,12 +104,14 @@ class WavEventDialog:
     def analyze(self, path):
         if self.future is not None:
             return
+        self.rows.clear()
         self.results.delete(*self.results.get_children())
+        self.plots.show(None)
         self.summary.configure(text="")
         self.message.configure(text=f"Analyzing {path.name}…")
         self.browse_button.configure(state="disabled")
         self.sample_choice.configure(state="disabled")
-        self.future = self.executor.submit(analyze_wav, self.detector, path)
+        self.future = self.executor.submit(inspect_wav, self.detector, path)
         self.poll_id = self.window.after(50, self.poll, path.name)
 
     def poll(self, name):
@@ -104,24 +124,46 @@ class WavEventDialog:
         self.browse_button.configure(state="normal")
         self.sample_choice.configure(state="readonly" if self.samples else "disabled")
         try:
-            windows = future.result()
+            analysis = future.result()
         except WavReadError as error:
             self.message.configure(text=str(error))
             return
         except Exception:
             self.message.configure(text="Sound event analysis could not run. Check that the model is available.")
             return
-        duration = windows[-1][1]
-        self.message.configure(text=f"{name} · {duration:.2f} seconds")
-        peaks = highest_scores(windows)
+        self.message.configure(text=f"{name} · {analysis.duration:.2f} seconds")
+        peaks = highest_scores(analysis.windows)
+        self.plots.show(analysis)
         self.summary.configure(text=f"Highest scores: {summarize(peaks)}" if peaks
                                else "No target event reached the display threshold.")
-        for start, end, events in windows:
+        for start, end, events in analysis.windows:
             interval = f"{start:.3f}–{end:.3f}"
             if not events:
-                self.results.insert("", "end", values=(interval, "No target event", ""))
+                row = self.results.insert("", "end", values=(interval, "No target event", ""))
+                self.rows[row] = (start, end, None)
             for label, score in events:
-                self.results.insert("", "end", values=(interval, label, f"{score:.1%}"))
+                row = self.results.insert("", "end", values=(interval, label, f"{score:.1%}"))
+                self.rows[row] = (start, end, label)
+        first = next((row for row, (_, _, label) in self.rows.items() if label is not None), None)
+        if first:
+            self.results.selection_set(first)
+            self.results.see(first)
+
+    def select_result(self, _event):
+        selected = self.results.selection()
+        if not selected or selected[0] not in self.rows:
+            return
+        start, end, label = self.rows[selected[0]]
+        self.plots.select_time((start + end) / 2, (start, end, label) if label else None)
+
+    def seek(self, seconds, key):
+        if key is None:
+            self.results.selection_remove(*self.results.selection())
+        else:
+            row = next(row for row, window in self.rows.items() if window == key)
+            self.results.selection_set(row)
+            self.results.see(row)
+        self.plots.select_time(seconds, key)
 
     def close(self):
         if self.poll_id is not None:

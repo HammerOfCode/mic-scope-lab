@@ -15,34 +15,23 @@ import sounddevice as sd
 from audio_analysis import GATE_DB, MAX_PITCH, MIN_PITCH, measure
 from capture import InputCapture, input_devices
 from sound_events import EVENT_INTERVAL_SECONDS, EVENT_WINDOW_SECONDS, EventDetector
-from spectrum import BUFFER_SECONDS, HISTORY_SECONDS as MEL_SECONDS, MAX_FREQUENCY, MIN_DB, Spectrum, hz_to_mel
+from scope_plots import (AXIS, MEL_COLOR_MAX_DB, MEL_COLOR_MIN_DB, MEL_PALETTE, SCOPE, draw_envelope,
+                         draw_fft, draw_mel_image, mel_ticks, plot_axes)
+from spectrum import BUFFER_SECONDS, HISTORY_SECONDS as MEL_SECONDS, MAX_FREQUENCY, Spectrum
 from wav_event_dialog import WavEventDialog
-from wav_events import SAMPLE_DIR, analyze_wav, highest_scores
+from wav_events import SAMPLE_DIR, highest_scores, inspect_wav
 
 
 PAPER = "#eaf0f3"
 INK = "#172939"
 MUTED = "#496072"
 PANEL = "#f8fafb"
-SCOPE = "#101e29"
-PLOT = "#0b1721"
-GRID = "#344c5d"
-AXIS = "#b1c6d4"
 SIGNAL_COLORS = ("#63d9f7", "#ff9d9e")
 INPUT_COLORS = ("#12799a", "#a33b49")
 HISTORY_SECONDS = 10
 MEASURE_SECONDS = 0.075
 SCOPE_WINDOW_SECONDS = 0.08
-MEL_COLOR_MIN_DB = -85
-MEL_COLOR_MAX_DB = -25
-MEL_COLOR_STOPS = (
-    (12, 9, 31), (50, 16, 90), (102, 28, 128), (153, 45, 128),
-    (207, 66, 109), (246, 109, 78), (253, 162, 100), (252, 241, 176),
-)
-MEL_PALETTE = np.array([
-    np.interp(np.linspace(0, 1, 256), np.linspace(0, 1, len(MEL_COLOR_STOPS)), values)
-    for values in zip(*MEL_COLOR_STOPS)
-]).T.astype(np.uint8)
+
 
 
 def format_db(level):
@@ -109,49 +98,16 @@ class Channel:
             label.configure(text=value)
 
 
-def plot_axes(canvas, y_ticks, x_ticks, divisions):
-    canvas.delete("all")
-    width, height = canvas.winfo_width(), canvas.winfo_height()
-    left, top = 43, 11
-    span = max(1, width - left - 13)
-    depth = max(1, height - top - 21)
-    canvas.create_rectangle(left, top, left + span, top + depth, fill=PLOT, outline="")
-    for index in range(divisions + 1):
-        x = left + span * index / divisions
-        canvas.create_line(x, top, x, top + depth, fill=GRID)
-    for fraction, text in y_ticks:
-        y = top + fraction * depth
-        canvas.create_line(left, y, left + span, y, fill=GRID)
-        canvas.create_text(left - 6, y, anchor="e", text=text, fill=AXIS, font=("Segoe UI", 9))
-    for fraction, text, anchor in x_ticks:
-        canvas.create_text(left + fraction * span, height - 11, anchor=anchor, text=text, fill=AXIS,
-                           font=("Segoe UI", 9))
-    return left, top, span, depth
-
-
 def draw_wave(canvas, channel, color, window_ms, zoom):
     ticks = ((0, f"−{window_ms} ms", "w"), (0.5, f"−{window_ms // 2} ms", "center"), (1, "0 ms", "e"))
     limit = 1 / zoom
     levels = ((0, f"+{limit:g}"), (0.5, "0"), (1, f"−{limit:g}"))
-    left, top, span, depth = plot_axes(canvas, levels, ticks, 8)
+    axes = plot_axes(canvas, levels, ticks, 8)
     if channel.samples is None:
         return
     count = round(channel.rate * window_ms / 1000)
     samples = channel.samples[-count:]
-    columns = min(len(samples), int(span))
-    positions = np.linspace(0, len(samples), columns + 1, dtype=int)[:-1]
-    maxima = np.maximum.reduceat(samples, positions)
-    minima = np.minimum.reduceat(samples, positions)
-    maximum_y = top + depth * (1 - np.clip(maxima * zoom, -1, 1)) / 2
-    minimum_y = top + depth * (1 - np.clip(minima * zoom, -1, 1)) / 2
-    x = left + np.linspace(0, span, columns)
-    middle = (minimum_y + maximum_y) / 2
-    trace = np.column_stack((x, middle)).ravel().tolist()
-    if len(trace) >= 4:
-        canvas.create_line(*trace, fill=color)
-    for position, low, high in zip(x, minimum_y, maximum_y):
-        if low - high > 1:
-            canvas.create_line(position, low, position, high, fill=color)
+    draw_envelope(canvas, samples, axes, color, zoom)
 
 
 def pitch_position(hz):
@@ -185,52 +141,16 @@ def draw_pitch(canvas, channels, now):
                 canvas.create_line(*run, fill=color, width=2)
 
 
-def hz_label(frequency):
-    if frequency >= 1000:
-        return f"{frequency / 1000:g}k"
-    return f"{frequency:g}"
-
-
-def draw_fft(canvas, spectrum, frequency_limit, color):
-    x_ticks = [(fraction, hz_label(frequency_limit * fraction), anchor)
-               for fraction, anchor in ((0, "w"), (0.25, "center"), (0.5, "center"),
-                                        (0.75, "center"), (1, "e"))]
-    y_ticks = [(level / MIN_DB, f"{level}") for level in (0, -30, -60, MIN_DB)]
-    left, top, span, depth = plot_axes(canvas, y_ticks, x_ticks, 4)
-    if spectrum is None or spectrum.magnitude is None:
-        return
-    x = left + span * spectrum.frequencies / frequency_limit
-    y = top + depth * np.clip(spectrum.magnitude / MIN_DB, 0, 1)
-    canvas.create_line(*np.column_stack((x, y)).ravel().tolist(), fill=color, width=1.25)
-
-
 def draw_mel(canvas, spectrum, frequency_limit):
-    frequency_ticks = [0, *(hz for hz in (500, 1000, 2000, 4000) if hz <= 0.8 * frequency_limit),
-                       frequency_limit]
-    y_ticks = [(1 - float(hz_to_mel(hz) / hz_to_mel(frequency_limit)), hz_label(hz))
-               for hz in frequency_ticks]
     x_ticks = ((0, f"−{MEL_SECONDS} s", "w"), (0.5, f"−{MEL_SECONDS / 2:g} s", "center"), (1, "Now", "e"))
-    left, top, span, depth = plot_axes(canvas, y_ticks, x_ticks, 6)
-    if spectrum is None:
-        return
-    mel = spectrum.mel_history()[::-1]  # Put the highest mel band at the top.
-    rows = np.arange(depth) * mel.shape[0] // depth
-    cols = np.arange(span) * mel.shape[1] // span
-    pixels = mel[np.ix_(rows, cols)]
-    scale = 255 / (MEL_COLOR_MAX_DB - MEL_COLOR_MIN_DB)
-    colors = np.clip((pixels - MEL_COLOR_MIN_DB) * scale, 0, 255).astype(np.uint8)
-    ppm = f"P6\n{span} {depth}\n255\n".encode() + MEL_PALETTE[colors].tobytes()
-    if not hasattr(canvas, "mel_image"):
-        canvas.mel_image = tk.PhotoImage(master=canvas, data=ppm, format="PPM")
-    else:
-        canvas.mel_image.configure(data=ppm, format="PPM")
-    canvas.create_image(left, top, image=canvas.mel_image, anchor="nw")
-
+    axes = plot_axes(canvas, mel_ticks(frequency_limit), x_ticks, 6)
+    if spectrum is not None:
+        draw_mel_image(canvas, spectrum.mel_history(), axes)
 
 class MicScope:
     def __init__(self, root):
         self.root = root
-        self.root.title("Mic Scope 1.6")
+        self.root.title("Mic Scope 1.7")
         self.root.geometry("1060x780")
         self.root.minsize(670, 620)
         self.root.configure(background=PAPER)
@@ -656,7 +576,10 @@ if __name__ == "__main__":
         detector.load()
         expected = {"yell.wav": "Shouting", "cough.wav": "Coughing", "alarm.wav": "Alarm", "siren.wav": "Siren"}
         for filename, label in expected.items():
-            scores = highest_scores(analyze_wav(detector, SAMPLE_DIR / filename))
+            analysis = inspect_wav(detector, SAMPLE_DIR / filename)
+            scores = highest_scores(analysis.windows)
+            if not analysis.mel.size or not analysis.fft_at(analysis.duration / 2).size:
+                sys.exit(f"Missing visual analysis in bundled {filename}")
             if label not in dict(scores):
                 sys.exit(f"Missing {label} detection in bundled {filename}")
         sys.exit(0)

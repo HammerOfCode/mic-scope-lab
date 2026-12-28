@@ -63,17 +63,24 @@ class Spectrum:
         indices = np.arange(begin, latest + 1)
         starts = indices * self.hop - offset - self.size
         slices = samples[starts[:, None] + np.arange(self.size)]
-        magnitude = np.abs(np.fft.rfft(slices * self.window, axis=1))
+        magnitude = self.transform(slices)
+        self.magnitude = self.magnitude_db(magnitude[-1])
+        self.history[:, indices % HISTORY_COLUMNS] = self.mel_db(magnitude)
+        self.latest = latest
 
-        display = magnitude[-1] * self.magnitude_scale
-        display[[0, -1]] *= 0.5  # The DC and Nyquist bins have no negative-frequency partner.
-        self.magnitude = db_level(display[:len(self.frequencies)], 20)
+    def transform(self, frames):
+        return np.abs(np.fft.rfft(frames * self.window, axis=-1))
 
+    def magnitude_db(self, magnitude):
+        display = magnitude * self.magnitude_scale
+        display[[0, -1]] *= 0.5  # DC and Nyquist have no negative-frequency partner.
+        return db_level(display[:len(self.frequencies)], 20)
+
+    def mel_db(self, magnitude):
         power = magnitude ** 2 * self.power_scale
         power[:, 1:-1] *= 2
         mel_power = np.einsum("bf,mf->mb", power, self.filters)
-        self.history[:, indices % HISTORY_COLUMNS] = db_level(mel_power, 10)
-        self.latest = latest
+        return db_level(mel_power, 10)
 
     def mel_history(self):
         order = np.arange(self.latest - HISTORY_COLUMNS + 1, self.latest + 1) % HISTORY_COLUMNS

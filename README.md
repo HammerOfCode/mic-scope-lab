@@ -24,9 +24,15 @@ These screenshots show Mic Scope with synthetic input signals and example microp
 
 ![Mic Scope comparing two FFT spectra and two purple-to-orange mel spectrograms](docs/images/spectrum-and-mel.png)
 
+### WAV analysis timeline
+
+The bundled siren example shows overlapping event windows. Selecting a result places the cursor on the waveform and mel spectrogram and updates the FFT.
+
+![Loaded siren WAV showing the waveform, FFT, mel spectrogram, and overlapping Alarm and Siren event windows](docs/images/wav-analysis.png)
+
 ## Sound event samples
 
-Select **Open WAV** in Mic Scope 1.6, then pick a bundled example or browse for a local WAV. Mic Scope shows the detected labels, scores, and time windows without opening a microphone or playing audio. It accepts mono or stereo 16-bit PCM WAVs up to 30 seconds. A yell appears under **Shouting**.
+Select **Open WAV** in Mic Scope 1.7, then pick a bundled example or browse for a local WAV. The waveform, mel spectrogram, and colored event windows share the file timeline. Click the timeline or select a detection to see the FFT at that point. The app processes the file locally without opening the microphone or playing audio. It accepts mono or stereo 16-bit PCM WAVs up to 30 seconds. A yell appears under **Shouting**.
 
 The [sample guide](examples/event_samples/README.md) lists the expected detections. To check the same files from the command line:
 

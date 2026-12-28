@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '1.6'
+$version = '1.7'
 $modelHash = '10c95ea3eb9a7bb4cb8bddf6feb023250381008177ac162ce169694d05c317de'
 $publisher = $null
 if ($SigningThumbprint) {
@@ -66,7 +66,7 @@ $candidateDir = Join-Path $run 'candidate'
 $sampleDirectory = Join-Path $source 'examples\event_samples'
 New-Item -ItemType Directory -Path (Join-Path $source 'assets'), $candidateDir, $sampleDirectory | Out-Null
 $inputs = @('audio_analysis.py', 'capture.py', 'mic_scope.py', 'sound_events.py', 'spectrum.py',
-    'wav_events.py', 'wav_event_dialog.py', 'release_inventory.py', 'release-requirements.lock',
+    'wav_events.py', 'wav_event_dialog.py', 'wav_plots.py', 'scope_plots.py', 'release_inventory.py', 'release-requirements.lock',
     'assets\yamnet.tflite', 'assets\LICENSE-YAMNet.txt', 'examples\event_samples\yell.wav',
     'examples\event_samples\cough.wav', 'examples\event_samples\alarm.wav', 'examples\event_samples\siren.wav')
 foreach ($relative in $inputs) {
