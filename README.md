@@ -4,13 +4,25 @@ Mic Scope is a Windows desktop lab for learning how to read audio. Use a live mi
 
 Start with the [audio learning guide](docs/audio-guide.md). It explains each view, gives the FFT and mel formulas used by the app, and includes two runnable experiments with synthetic signals.
 
-Open the Mic Scope 1.5 executable from the private Windows candidate directory printed by the build. There is no server to start. The older executables in this workspace's `dist` directory are historical builds.
+Build the Windows executable using the instructions below, then open it from the candidate directory printed by the build. Mic Scope runs as a desktop application.
 
 1. Choose a Windows recording device and channel under **Microphone A**. Select **Add microphone** before capture to enable a side-by-side comparison.
 2. Select **Start capture**. Speak or hum once so both microphones receive the same sound.
 3. Select **Stop capture** to release the inputs and hold the last plots. To connect a new device, plug it in and reopen Mic Scope.
 
 Select **Fourier spectrum and mel** to inspect the frequency plots during or after capture. Audio analysis continues when you switch tabs.
+
+## UI samples
+
+These screenshots show Mic Scope with synthetic input signals and example microphone names.
+
+### Waveforms and pitch
+
+![Mic Scope comparing two waveform traces with level readouts and a pitch history](docs/images/waveforms-and-pitch.png)
+
+### Fourier spectrum and mel spectrogram
+
+![Mic Scope comparing two FFT spectra and two purple-to-orange mel spectrograms](docs/images/spectrum-and-mel.png)
 
 ## Read the measurements
 
@@ -24,12 +36,12 @@ Select **Fourier spectrum and mel** to inspect the frequency plots during or aft
 
 ## Build on Windows
 
-Use the official Windows x64 CPython 3.14.11 interpreter and the pinned Windows x64 uv 0.14.0 tool under `%LOCALAPPDATA%\AudioAgent\toolchain`. The build verifies the uv executable's SHA-256 digest. Run the build script from a reviewed source copy under your private `%LOCALAPPDATA%\AudioAgent` directory. Keep build inputs out of directories whose parent paths can be changed by other users.
+Use the official Windows x64 CPython 3.14.11 interpreter and the pinned Windows x64 uv 0.14.0 tool under `%LOCALAPPDATA%\MicScopeLab\toolchain`. The build verifies the uv executable's SHA-256 digest. Place the reviewed source in a child directory of your private build profile, for example `%LOCALAPPDATA%\MicScopeLab\Source`. Use `-ProfileDirectory` if your approved build profile uses a different name. Keep build inputs out of directories whose parent paths can be changed by other users.
 
 ```powershell
-& "$env:LOCALAPPDATA\AudioAgent\MicScopeSource\Build-MicScope.ps1"
+& "$env:LOCALAPPDATA\MicScopeLab\Source\Build-MicScope.ps1"
 ```
 
-The build copies only its declared inputs to a new private directory under `%LOCALAPPDATA%\AudioAgent`, verifies the model digest, and installs the exact wheel versions and hashes in [release-requirements.lock](release-requirements.lock). It tests the packaged model locally and writes a SHA-256 checksum and CycloneDX inventory beside the executable. The inventory distinguishes packages installed in the build environment from native files and the model embedded in the executable.
+The build copies only its declared inputs to a new private directory under `%LOCALAPPDATA%\MicScopeLab`, verifies the model digest, and installs the exact wheel versions and hashes in [release-requirements.lock](release-requirements.lock). It tests the packaged model locally and writes a SHA-256 checksum and CycloneDX inventory beside the executable. The inventory distinguishes packages installed in the build environment from native files and the model embedded in the executable.
 
 For external distribution, give the build script the approved **SigningThumbprint** and **TimestampServer**. The script checks that the certificate has a private key and that Windows verifies the publisher signature and timestamp. Distribute only the verified signed executable, checksum, and inventory through the approved release channel. Run Mic Scope as a standard user.

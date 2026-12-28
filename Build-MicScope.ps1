@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$Python = (Join-Path $env:LOCALAPPDATA 'AudioAgent\toolchain\Python31411\python.exe'),
+    [string]$Python,
+    [string]$ProfileDirectory = (Join-Path $env:LOCALAPPDATA 'MicScopeLab'),
     [ValidatePattern('^[0-9A-Fa-f]{40}$')]
     [string]$SigningThumbprint,
     [uri]$TimestampServer
@@ -20,12 +21,13 @@ if ($SigningThumbprint) {
     $publisher = $certificates[0]
 }
 
-& $Python -I -c "import sys,platform; sys.exit(0 if sys.version_info[:3] == (3,14,11) and platform.machine().upper() == 'AMD64' and sys.platform == 'win32' else 1)"
-if ($LASTEXITCODE -ne 0) { throw 'The Windows x64 lock requires CPython 3.14.11.' }
-
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $allowed = @($identity, 'S-1-5-18', 'S-1-5-32-544')
-$privateRoot = Join-Path $env:LOCALAPPDATA 'AudioAgent'
+$privateRoot = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProfileDirectory))
+$localAppData = [IO.Path]::TrimEndingDirectorySeparator($env:LOCALAPPDATA)
+if ([IO.Path]::GetDirectoryName($privateRoot) -ine $localAppData) {
+    throw 'Choose a build profile directory directly under LocalAppData.'
+}
 New-Item -ItemType Directory -Path $privateRoot -Force | Out-Null
 $acl = Get-Acl -LiteralPath $privateRoot
 $extra = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
@@ -36,7 +38,7 @@ if ($extra -or ((Get-Item -LiteralPath $privateRoot).Attributes -band [IO.FileAt
 $sourceRoot = Get-Item -LiteralPath $PSScriptRoot
 $prefix = [IO.Path]::TrimEndingDirectorySeparator($privateRoot) + [IO.Path]::DirectorySeparatorChar
 if (-not $sourceRoot.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Run the build from a reviewed source copy under the private AudioAgent profile directory.'
+    throw 'Run the build from a reviewed source copy under the selected private build profile.'
 }
 for ($directory = $sourceRoot; $directory.FullName -ne $privateRoot; $directory = $directory.Parent) {
     $directoryAcl = Get-Acl -LiteralPath $directory.FullName
@@ -46,6 +48,12 @@ for ($directory = $sourceRoot; $directory.FullName -ne $privateRoot; $directory 
         throw "The source path has an untrusted directory: $($directory.FullName)"
     }
 }
+if (-not $Python) {
+    $Python = Join-Path $privateRoot 'toolchain\Python31411\python.exe'
+}
+& $Python -I -c "import sys,platform; sys.exit(0 if sys.version_info[:3] == (3,14,11) and platform.machine().upper() == 'AMD64' and sys.platform == 'win32' else 1)"
+if ($LASTEXITCODE -ne 0) { throw 'The Windows x64 lock requires CPython 3.14.11.' }
+
 $uv = Join-Path $privateRoot 'toolchain\uv-0.14.0\uv.exe'
 $uvHash = '6f6a56ca3972fb9cee588969bb47ae8578c8a19e484eb3cb6bea3aeaca8f4646'
 if ((Get-FileHash -LiteralPath $uv -Algorithm SHA256).Hash -ne $uvHash) {
