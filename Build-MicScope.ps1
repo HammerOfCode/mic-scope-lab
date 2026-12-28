@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = '1.5'
+$version = '1.6'
 $modelHash = '10c95ea3eb9a7bb4cb8bddf6feb023250381008177ac162ce169694d05c317de'
 $publisher = $null
 if ($SigningThumbprint) {
@@ -63,9 +63,12 @@ if ((Get-FileHash -LiteralPath $uv -Algorithm SHA256).Hash -ne $uvHash) {
 $run = Join-Path $privateRoot ('MicScope-' + [guid]::NewGuid().ToString('N'))
 $source = Join-Path $run 'source'
 $candidateDir = Join-Path $run 'candidate'
-New-Item -ItemType Directory -Path (Join-Path $source 'assets'), $candidateDir | Out-Null
+$sampleDirectory = Join-Path $source 'examples\event_samples'
+New-Item -ItemType Directory -Path (Join-Path $source 'assets'), $candidateDir, $sampleDirectory | Out-Null
 $inputs = @('audio_analysis.py', 'capture.py', 'mic_scope.py', 'sound_events.py', 'spectrum.py',
-    'release_inventory.py', 'release-requirements.lock', 'assets\yamnet.tflite', 'assets\LICENSE-YAMNet.txt')
+    'wav_events.py', 'wav_event_dialog.py', 'release_inventory.py', 'release-requirements.lock',
+    'assets\yamnet.tflite', 'assets\LICENSE-YAMNet.txt', 'examples\event_samples\yell.wav',
+    'examples\event_samples\cough.wav', 'examples\event_samples\alarm.wav', 'examples\event_samples\siren.wav')
 foreach ($relative in $inputs) {
     $inputFile = Get-Item -LiteralPath (Join-Path $PSScriptRoot $relative)
     if ($inputFile.PSIsContainer -or ($inputFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -92,7 +95,8 @@ try {
     $work = Join-Path $run 'work'
     $bundleArgs = @('--onefile', '--windowed', '--noupx', '--name', "Mic Scope $version",
         '--distpath', $candidateDir, '--workpath', $work, '--specpath', $work,
-        '--add-data', "${assets}:assets", '--collect-binaries', 'ai_edge_litert', 'mic_scope.py')
+        '--add-data', "${assets}:assets", '--add-data', "${sampleDirectory}:examples/event_samples",
+        '--collect-binaries', 'ai_edge_litert', 'mic_scope.py')
     & $buildPython -I -m PyInstaller @bundleArgs
     if ($LASTEXITCODE -ne 0) { throw 'The packaged build failed.' }
 } finally {

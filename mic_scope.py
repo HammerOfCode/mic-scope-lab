@@ -16,6 +16,8 @@ from audio_analysis import GATE_DB, MAX_PITCH, MIN_PITCH, measure
 from capture import InputCapture, input_devices
 from sound_events import EVENT_INTERVAL_SECONDS, EVENT_WINDOW_SECONDS, EventDetector
 from spectrum import BUFFER_SECONDS, HISTORY_SECONDS as MEL_SECONDS, MAX_FREQUENCY, MIN_DB, Spectrum, hz_to_mel
+from wav_event_dialog import WavEventDialog
+from wav_events import SAMPLE_DIR, analyze_wav, highest_scores
 
 
 PAPER = "#eaf0f3"
@@ -228,7 +230,7 @@ def draw_mel(canvas, spectrum, frequency_limit):
 class MicScope:
     def __init__(self, root):
         self.root = root
-        self.root.title("Mic Scope 1.5")
+        self.root.title("Mic Scope 1.6")
         self.root.geometry("1060x780")
         self.root.minsize(670, 620)
         self.root.configure(background=PAPER)
@@ -274,15 +276,17 @@ class MicScope:
         header.pack(fill="x", pady=(0, 12))
         self.label(header, "Mic Scope", size=29, weight="bold").grid(row=0, column=0, sticky="w")
         self.label(header, "Compare microphone waveforms and pitch in real time.", color=MUTED).grid(
-            row=1, column=0, columnspan=2, sticky="w")
+            row=1, column=0, columnspan=3, sticky="w")
         self.event_option = ttk.Checkbutton(header, text="Detect sound events", variable=self.enable_events)
-        self.event_option.grid(row=1, column=2, sticky="e")
+        self.event_option.grid(row=1, column=3, sticky="e")
         header.columnconfigure(0, weight=1)
         self.action = ttk.Button(header, text="Start capture", style="Mic.TButton", command=self.toggle_capture)
-        self.action.grid(row=0, column=2, sticky="e", padx=(8, 0))
+        self.action.grid(row=0, column=3, sticky="e", padx=(8, 0))
         self.compare_button = ttk.Button(header, text="Add microphone", style="Mic.TButton",
                                          command=self.toggle_comparison)
-        self.compare_button.grid(row=0, column=1, sticky="e", padx=(12, 0))
+        self.compare_button.grid(row=0, column=2, sticky="e", padx=(8, 0))
+        self.wav_button = ttk.Button(header, text="Open WAV", style="Mic.TButton", command=self.open_wav)
+        self.wav_button.grid(row=0, column=1, sticky="e", padx=(12, 0))
 
         inputs = tk.Frame(body, bg=PAPER)
         inputs.pack(fill="x", pady=(0, 10))
@@ -470,6 +474,10 @@ class MicScope:
             self.redraw()
         self.report(f"Start capture to view the selected inputs. Audio system: {self.api}.")
 
+    def open_wav(self):
+        if not self.running:
+            WavEventDialog(self.root, self.event_executor, self.event_detector)
+
     def toggle_capture(self):
         if self.running:
             self.stop("Capture stopped. Plots show the last captured data.")
@@ -505,6 +513,7 @@ class MicScope:
         if not self.compare:
             self.channels[1].reset()
         self.compare_button.configure(state="disabled")
+        self.wav_button.configure(state="disabled")
         self.event_option.configure(state="disabled")
         self.action.configure(text="Stop capture")
         self.running = True
@@ -629,6 +638,7 @@ class MicScope:
             channel.selector.configure(state="readonly")
             channel.input_channel.configure(state="readonly")
         self.compare_button.configure(state="normal")
+        self.wav_button.configure(state="normal")
         self.event_option.configure(state="normal")
         self.action.configure(text="Start capture")
         self.report(message, error)
@@ -644,10 +654,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         detector = EventDetector()
         detector.load()
-        rate = 48_000
-        samples = round(rate * EVENT_WINDOW_SECONDS)
-        tone = (0.1 * np.sin(2 * np.pi * 440 * np.arange(samples) / rate)).astype(np.float32)
-        detector.classify(tone, rate)
+        expected = {"yell.wav": "Shouting", "cough.wav": "Coughing", "alarm.wav": "Alarm", "siren.wav": "Siren"}
+        for filename, label in expected.items():
+            scores = highest_scores(analyze_wav(detector, SAMPLE_DIR / filename))
+            if label not in dict(scores):
+                sys.exit(f"Missing {label} detection in bundled {filename}")
         sys.exit(0)
     root = tk.Tk()
     app = MicScope(root)

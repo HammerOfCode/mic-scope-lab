@@ -26,7 +26,9 @@ These screenshots show Mic Scope with synthetic input signals and example microp
 
 ## Sound event samples
 
-Try the [verified yell, cough, alarm, and siren clips](examples/event_samples/README.md). Run them through the same local detector the desktop app uses and compare the labels and scores. A yell appears under **Shouting**.
+Select **Open WAV** in Mic Scope 1.6, then pick a bundled example or browse for a local WAV. Mic Scope shows the detected labels, scores, and time windows without opening a microphone or playing audio. It accepts mono or stereo 16-bit PCM WAVs up to 30 seconds. A yell appears under **Shouting**.
+
+The [sample guide](examples/event_samples/README.md) lists the expected detections. To check the same files from the command line:
 
 ```powershell
 python -m examples.detect_sound_events --windows

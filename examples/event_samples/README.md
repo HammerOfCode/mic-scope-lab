@@ -13,7 +13,9 @@ The full untrimmed yell scored below the display threshold on the default half-s
 
 ## Run the samples
 
-From the repository root, use the Mic Scope Python environment with NumPy, SciPy, and LiteRT installed:
+In Mic Scope 1.6, select **Open WAV** and choose an example or select **Browse for WAV…**. Results include the highest scores and the events found in each time window. This works with microphone capture off.
+
+For the command-line version, run from the repository root with NumPy, SciPy, and LiteRT installed:
 
 ```powershell
 python -m examples.detect_sound_events --windows
