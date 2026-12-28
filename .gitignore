@@ -38,3 +38,9 @@ __pycache__/
 *.m4a
 *.ogg
 *.opus
+
+# Verified synthetic audio fixtures for the event detection tutorial
+!/examples/event_samples/yell.wav
+!/examples/event_samples/cough.wav
+!/examples/event_samples/alarm.wav
+!/examples/event_samples/siren.wav

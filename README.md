@@ -24,6 +24,14 @@ These screenshots show Mic Scope with synthetic input signals and example microp
 
 ![Mic Scope comparing two FFT spectra and two purple-to-orange mel spectrograms](docs/images/spectrum-and-mel.png)
 
+## Sound event samples
+
+Try the [verified yell, cough, alarm, and siren clips](examples/event_samples/README.md). Run them through the same local detector the desktop app uses and compare the labels and scores. A yell appears under **Shouting**.
+
+```powershell
+python -m examples.detect_sound_events --windows
+```
+
 ## Read the measurements
 
 - The waveforms share an amplitude axis and a selectable 10, 20, or 40 ms window. Use **Vertical zoom** to inspect quiet signals. At 1×, the plot shows the full digital scale. At higher zoom, large peaks may run off the visible scale. Peak and RMS are digital levels in dBFS and are independent of zoom. Keep both microphones at the same distance from the source and note any gain or audio enhancements set in Windows.
