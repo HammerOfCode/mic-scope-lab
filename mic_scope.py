@@ -15,19 +15,14 @@ import sounddevice as sd
 from audio_analysis import GATE_DB, MAX_PITCH, MIN_PITCH, measure
 from capture import InputCapture, input_devices
 from sound_events import EVENT_INTERVAL_SECONDS, EVENT_WINDOW_SECONDS, EventDetector
-from scope_plots import (AXIS, MEL_COLOR_MAX_DB, MEL_COLOR_MIN_DB, MEL_PALETTE, SCOPE, draw_envelope,
-                         draw_fft, draw_mel_image, mel_ticks, plot_axes)
+from scope_plots import (MEL_COLOR_MAX_DB, MEL_COLOR_MIN_DB, draw_envelope,
+                         draw_fft, draw_mel_image, draw_mel_key, mel_ticks, plot_axes)
 from spectrum import BUFFER_SECONDS, HISTORY_SECONDS as MEL_SECONDS, MAX_FREQUENCY, Spectrum
+from ui_theme import DesktopTheme, GAP, INSET, SIGNAL_COLORS, THEMES
 from wav_event_dialog import WavEventDialog
 from wav_events import SAMPLE_DIR, highest_scores, inspect_wav
 
 
-PAPER = "#eaf0f3"
-INK = "#172939"
-MUTED = "#496072"
-PANEL = "#f8fafb"
-SIGNAL_COLORS = ("#63d9f7", "#ff9d9e")
-INPUT_COLORS = ("#12799a", "#a33b49")
 HISTORY_SECONDS = 10
 MEASURE_SECONDS = 0.075
 SCOPE_WINDOW_SECONDS = 0.08
@@ -40,11 +35,11 @@ def format_db(level):
 
 @dataclass
 class Channel:
-    panel: tk.Frame
+    panel: ttk.Frame
     selector: ttk.Combobox
     input_channel: ttk.Combobox
     metrics: list[ttk.Label]
-    events: tk.Label
+    events: ttk.Label
     source: InputCapture | None = None
     source_channel: int = 0
     samples: np.ndarray | None = None
@@ -118,7 +113,8 @@ def draw_pitch(canvas, channels, now):
     y_ticks = [(pitch_position(hz), str(hz)) for hz in (1000, 500, 250, 125, 60)]
     x_ticks = ((0, "−10 s", "w"), (0.5, "−5 s", "center"), (1, "Now", "e"))
     left, top, span, depth = plot_axes(canvas, y_ticks, x_ticks, 10)
-    for channel, color in zip(channels, SIGNAL_COLORS):
+    for index, channel in enumerate(channels):
+        color = SIGNAL_COLORS[index]
         runs = []
         run = []
         previous = -math.inf
@@ -138,7 +134,7 @@ def draw_pitch(canvas, channels, now):
                 x, y = run
                 canvas.create_rectangle(x - 1, y - 1, x + 1, y + 1, fill=color, outline="")
             else:
-                canvas.create_line(*run, fill=color, width=2)
+                canvas.create_line(*run, fill=color, width=2, dash=(5, 3) if index else ())
 
 
 def draw_mel(canvas, spectrum, frequency_limit):
@@ -150,10 +146,10 @@ def draw_mel(canvas, spectrum, frequency_limit):
 class MicScope:
     def __init__(self, root):
         self.root = root
-        self.root.title("Mic Scope 1.7")
+        self.root.title("Mic Scope 1.8.1")
         self.root.geometry("1060x780")
-        self.root.minsize(670, 620)
-        self.root.configure(background=PAPER)
+        self.root.minsize(760, 600)
+        self.theme = DesktopTheme(root)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.running = False
         self.plot_time = 0
@@ -176,158 +172,161 @@ class MicScope:
         self.window = tk.StringVar(value="20 ms")
         self.zoom = tk.StringVar(value="1×")
 
-        style = ttk.Style(root)
-        style.configure("Mic.TButton", font=("Segoe UI", 11, "bold"), padding=(14, 8))
-        style.configure("Mic.TCombobox", font=("Segoe UI", 10))
-        style.configure("Metric.TLabel", foreground=INK, background=PANEL, font=("Segoe UI", 12, "bold"))
         self.build_ui()
+        self.theme.update_native(self.root)
         self.update_comparison_layout()
         self.load_devices()
 
-    @staticmethod
-    def label(parent, text, background=PAPER, color=INK, size=10, weight="normal"):
-        return tk.Label(parent, text=text, bg=background, fg=color, font=("Segoe UI", size, weight),
-                        anchor="w", borderwidth=0)
-
     def build_ui(self):
-        body = tk.Frame(self.root, bg=PAPER, padx=22, pady=15)
-        body.pack(fill="both", expand=True)
-        header = tk.Frame(body, bg=PAPER)
-        header.pack(fill="x", pady=(0, 12))
-        self.label(header, "Mic Scope", size=29, weight="bold").grid(row=0, column=0, sticky="w")
-        self.label(header, "Compare microphone waveforms and pitch in real time.", color=MUTED).grid(
-            row=1, column=0, columnspan=3, sticky="w")
-        self.event_option = ttk.Checkbutton(header, text="Detect sound events", variable=self.enable_events)
-        self.event_option.grid(row=1, column=3, sticky="e")
-        header.columnconfigure(0, weight=1)
-        self.action = ttk.Button(header, text="Start capture", style="Mic.TButton", command=self.toggle_capture)
-        self.action.grid(row=0, column=3, sticky="e", padx=(8, 0))
-        self.compare_button = ttk.Button(header, text="Add microphone", style="Mic.TButton",
-                                         command=self.toggle_comparison)
-        self.compare_button.grid(row=0, column=2, sticky="e", padx=(8, 0))
-        self.wav_button = ttk.Button(header, text="Open WAV", style="Mic.TButton", command=self.open_wav)
-        self.wav_button.grid(row=0, column=1, sticky="e", padx=(12, 0))
+        header = ttk.Frame(self.root, style="Top.TFrame", padding=(INSET, 8))
+        header.pack(fill="x")
+        ttk.Label(header, text="Mic Scope", style="Title.TLabel").pack(side="left")
+        toolbar = ttk.Frame(header, style="Top.TFrame")
+        toolbar.pack(side="right")
+        ttk.Label(toolbar, text="Theme", style="Top.TLabel").pack(side="left")
+        self.theme_choice = ttk.Combobox(toolbar, values=tuple(THEMES), state="readonly", width=6)
+        self.theme_choice.set("Light")
+        self.theme_choice.pack(side="left", padx=(GAP, INSET))
+        self.theme_choice.bind("<<ComboboxSelected>>", self.change_theme)
+        self.wav_button = ttk.Button(toolbar, text="Open WAV", command=self.open_wav)
+        self.wav_button.pack(side="left", padx=(0, GAP))
+        self.action = ttk.Button(toolbar, text="Start capture", style="Primary.TButton",
+                                 command=self.toggle_capture)
+        self.action.pack(side="left")
+        ttk.Separator(self.root).pack(fill="x")
 
-        inputs = tk.Frame(body, bg=PAPER)
-        inputs.pack(fill="x", pady=(0, 10))
-        self.inputs = inputs
+        body = ttk.Frame(self.root, padding=(INSET, GAP))
+        body.pack(fill="both", expand=True)
+        input_tools = ttk.Frame(body)
+        input_tools.pack(fill="x", pady=(0, GAP))
+        ttk.Label(input_tools, text="Microphone inputs", style="Section.TLabel").pack(side="left")
+        input_actions = ttk.Frame(input_tools)
+        input_actions.pack(side="right")
+        self.event_option = ttk.Checkbutton(input_actions, text="Detect sound events",
+                                            variable=self.enable_events)
+        self.event_option.pack(side="left", padx=(0, INSET))
+        self.compare_button = ttk.Button(input_actions, text="Add microphone", command=self.toggle_comparison)
+        self.compare_button.pack(side="left")
+
+        self.inputs = ttk.Frame(body)
+        self.inputs.pack(fill="x", pady=(0, GAP))
         self.channels = []
         for index, name in enumerate(("A", "B")):
-            inputs.columnconfigure(index, weight=1, uniform="input")
-            card = tk.Frame(inputs, bg=PANEL, highlightbackground="#cbd8df", highlightthickness=1)
-            card.grid(row=0, column=index, sticky="nsew", padx=(0, 5) if index == 0 else (5, 0))
-            tk.Frame(card, bg=INPUT_COLORS[index], height=3).pack(fill="x")
-            inside = tk.Frame(card, bg=PANEL, padx=11, pady=8)
-            inside.pack(fill="x")
-            self.label(inside, f"Microphone {name}", PANEL, INPUT_COLORS[index], weight="bold").pack(fill="x")
-            selectors = tk.Frame(inside, bg=PANEL)
-            selectors.pack(fill="x", pady=(5, 7))
-            selector = ttk.Combobox(selectors, state="readonly", style="Mic.TCombobox", width=16)
+            self.inputs.columnconfigure(index, weight=1, uniform="input")
+            panel = ttk.Frame(self.inputs)
+            panel.grid(row=0, column=index, sticky="nsew", padx=(0, GAP) if index == 0 else (GAP, 0))
+            selectors = ttk.Frame(panel)
+            selectors.pack(fill="x", pady=(0, GAP))
+            ttk.Label(selectors, text=name, style="Strong.TLabel", width=2).pack(side="left")
+            selector = ttk.Combobox(selectors, state="readonly", width=16)
             selector.pack(side="left", fill="x", expand=True)
-            input_channel = ttk.Combobox(selectors, state="readonly", style="Mic.TCombobox", width=9)
-            input_channel.pack(side="left", padx=(6, 0))
+            input_channel = ttk.Combobox(selectors, state="readonly", width=10)
+            input_channel.pack(side="left", padx=(GAP, 0))
             selector.bind("<<ComboboxSelected>>", lambda _event, i=index: self.device_changed(i))
             input_channel.bind("<<ComboboxSelected>>", self.selection_changed)
-            metrics = tk.Frame(inside, bg=PANEL)
+            metrics = ttk.Frame(panel)
             metrics.pack(fill="x")
             labels = []
-            for column, title in enumerate(("Pitch", "Pitch detected", "RMS level", "Peak level")):
+            for column, title in enumerate(("Pitch", "Pitch coverage", "RMS level", "Peak level")):
                 metrics.columnconfigure(column, weight=1, uniform="metric")
-                self.label(metrics, title, PANEL, MUTED, 9).grid(row=0, column=column, sticky="w")
+                ttk.Label(metrics, text=title, style="Muted.TLabel").grid(row=0, column=column, sticky="w")
                 value = ttk.Label(metrics, text="—", style="Metric.TLabel")
                 value.grid(row=1, column=column, sticky="w")
                 labels.append(value)
-            event_row = tk.Frame(inside, bg=PANEL)
-            event_row.pack(fill="x", pady=(6, 0))
-            self.label(event_row, "Sound events", PANEL, MUTED, 9).pack(side="left", padx=(0, 8), anchor="n")
-            event_text = self.label(event_row, "—", PANEL, INK, 9, "bold")
-            event_text.configure(justify="left")
+            event_row = ttk.Frame(panel)
+            event_row.pack(fill="x", pady=(4, 0))
+            ttk.Label(event_row, text="Sound events", style="Muted.TLabel").pack(side="left", padx=(0, GAP))
+            event_text = ttk.Label(event_row, text="—", width=4, style="Strong.TLabel")
             event_text.pack(side="left", fill="x", expand=True)
-            event_text.bind("<Configure>", lambda event: event.widget.configure(wraplength=event.width))
-            self.channels.append(Channel(card, selector, input_channel, labels, event_text))
+            event_text.bind("<Configure>", lambda event: event.widget.configure(wraplength=max(1, event.width - 4)))
+            self.channels.append(Channel(panel, selector, input_channel, labels, event_text))
 
         self.views = ttk.Notebook(body)
         self.views.pack(fill="both", expand=True)
-        graphs = tk.Frame(self.views, bg=SCOPE, padx=11, pady=8)
-        self.views.add(graphs, text="Waveforms and pitch")
+        self.views.enable_traversal()
+        graphs = ttk.Frame(self.views, padding=(0, GAP, 0, 0))
+        self.views.add(graphs, text="Waveforms and pitch", underline=0)
         self.graphs = graphs
         graphs.columnconfigure(1, weight=1)
         for row, weight in ((1, 1), (2, 1), (4, 2)):
             graphs.rowconfigure(row, weight=weight, minsize=63)
-        self.label(graphs, "Waveforms", SCOPE, "#e1edf3", 12, "bold").grid(
+        ttk.Label(graphs, text="Waveforms", style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
-        window_row = tk.Frame(graphs, bg=SCOPE)
+        window_row = ttk.Frame(graphs)
         window_row.grid(row=0, column=1, sticky="e")
-        self.label(window_row, "Vertical zoom", SCOPE, AXIS, 9).pack(side="left", padx=(0, 7))
+        ttk.Label(window_row, text="Vertical zoom", style="Muted.TLabel").pack(side="left", padx=(0, GAP))
         zoom = ttk.Combobox(window_row, textvariable=self.zoom, values=("1×", "5×", "20×", "50×", "100×"),
                             width=5, state="readonly")
-        zoom.pack(side="left", padx=(0, 12))
+        zoom.pack(side="left", padx=(0, INSET))
         zoom.bind("<<ComboboxSelected>>", self.redraw)
-        self.label(window_row, "Time window", SCOPE, AXIS, 9).pack(side="left", padx=(0, 7))
+        ttk.Label(window_row, text="Time window", style="Muted.TLabel").pack(side="left", padx=(0, GAP))
         timebase = ttk.Combobox(window_row, textvariable=self.window, values=("10 ms", "20 ms", "40 ms"),
                                width=7, state="readonly")
         timebase.pack(side="left")
         timebase.bind("<<ComboboxSelected>>", self.redraw)
-        self.wave_canvases = [
-            self.make_plot(graphs, index + 1, name, color)
-            for index, (name, color) in enumerate(zip(("A", "B"), SIGNAL_COLORS))
-        ]
+        self.wave_canvases = [self.make_plot(graphs, index + 1, name)
+                              for index, name in enumerate(("A", "B"))]
         self.second_wave = graphs.grid_slaves(row=2)
-        self.label(graphs, "Pitch history", SCOPE, "#e1edf3", 12, "bold").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(5, 0))
-        self.label(graphs, "Last 10 seconds", SCOPE, AXIS, 9).grid(row=3, column=1, sticky="e", pady=(5, 0))
-        self.pitch_canvas = self.make_plot(graphs, 4, "Hz", AXIS)
+        ttk.Label(graphs, text="Pitch history", style="Section.TLabel").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(GAP, 0))
+        self.pitch_legend = ttk.Label(graphs, text="", style="Muted.TLabel")
+        self.pitch_legend.grid(row=3, column=1, sticky="e", pady=(GAP, 0))
+        self.pitch_canvas = self.make_plot(graphs, 4, "Hz")
         self.build_frequency_view()
         self.views.bind("<<NotebookTabChanged>>", self.redraw)
 
-        self.status = self.label(body, "", weight="bold")
-        self.status.pack(fill="x", pady=(8, 0))
-        self.label(body, "Pitch detected counts only frames above −55 dBFS. Audio stays in memory.",
-                   color=MUTED, size=9).pack(fill="x")
+        ttk.Separator(body).pack(fill="x", pady=(GAP, 4))
+        self.status = ttk.Label(body, text="", style="Status.TLabel", width=32)
+        self.status.pack(fill="x")
+        self.status.bind("<Configure>", lambda event: event.widget.configure(wraplength=max(1, event.width - 4)))
+        ttk.Label(body, text="Pitch coverage counts frames above −55 dBFS. Audio stays in memory.",
+                  style="Muted.TLabel").pack(fill="x")
 
     def build_frequency_view(self):
-        page = tk.Frame(self.views, bg=SCOPE, padx=11, pady=8)
+        page = ttk.Frame(self.views, padding=(0, GAP, 0, 0))
         self.frequency_page = page
-        self.views.add(page, text="Fourier spectrum and mel")
+        self.views.add(page, text="Spectrum and mel", underline=0)
         page.rowconfigure(1, weight=1)
-        legend = tk.Frame(page, bg=SCOPE)
+        legend = ttk.Frame(page)
         legend.grid(row=0, column=0, columnspan=2, sticky="e")
-        self.label(legend, f"Mel power   −{abs(MEL_COLOR_MIN_DB)}", SCOPE, AXIS, 9).pack(side="left")
-        ramp = tk.Canvas(legend, width=80, height=9, bg=SCOPE, highlightthickness=0)
-        ramp.pack(side="left", padx=5)
-        for x, (red, green, blue) in enumerate(MEL_PALETTE[np.linspace(0, 255, 80, dtype=int)]):
-            ramp.create_line(x, 0, x, 9, fill=f"#{red:02x}{green:02x}{blue:02x}")
-        self.label(legend, f"−{abs(MEL_COLOR_MAX_DB)} dBFS", SCOPE, AXIS, 9).pack(side="left")
+        ttk.Label(legend, text=f"Mel power  −{abs(MEL_COLOR_MIN_DB)}", style="Muted.TLabel").pack(side="left")
+        ramp = tk.Canvas(legend, width=64, height=10, highlightthickness=0)
+        ramp.pack(side="left", padx=GAP)
+        draw_mel_key(ramp)
+        ttk.Label(legend, text=f"−{abs(MEL_COLOR_MAX_DB)} dBFS", style="Muted.TLabel").pack(side="left")
 
         self.frequency_panels = []
         self.spectrum_plots = []
-        for index, (name, color) in enumerate(zip("AB", SIGNAL_COLORS)):
-            panel = tk.Frame(page, bg=SCOPE)
-            panel.grid(row=1, column=index, sticky="nsew", padx=(0, 4) if index == 0 else (4, 0))
+        for index, name in enumerate("AB"):
+            panel = ttk.Frame(page)
+            panel.grid(row=1, column=index, sticky="nsew", padx=(0, 6) if index == 0 else (6, 0))
             panel.columnconfigure(0, weight=1)
             panel.rowconfigure(2, weight=1)
             panel.rowconfigure(4, weight=2)
-            self.label(panel, f"Microphone {name}", SCOPE, color, 11, "bold").grid(row=0, column=0, sticky="w")
-            self.label(panel, "Fourier spectrum (FFT) · dBFS by frequency (Hz)", SCOPE, AXIS, 9).grid(
+            ttk.Label(panel, text=f"Microphone {name}", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+            ttk.Label(panel, text="Fourier spectrum (FFT) · dBFS / Hz", style="Muted.TLabel").grid(
                 row=1, column=0, sticky="w")
-            self.label(panel, "Mel spectrogram · Hz", SCOPE, AXIS, 9).grid(row=3, column=0, sticky="w")
-            fft, mel = (tk.Canvas(panel, width=100, height=62, bg=SCOPE, highlightthickness=0)
-                        for _ in range(2))
+            ttk.Label(panel, text="Mel spectrogram · Hz", style="Muted.TLabel").grid(row=3, column=0, sticky="w")
+            fft, mel = (tk.Canvas(panel, width=100, height=62, highlightthickness=0) for _ in range(2))
             for canvas, row in ((fft, 2), (mel, 4)):
                 canvas.grid(row=row, column=0, sticky="nsew")
                 canvas.bind("<Configure>", self.redraw)
             self.frequency_panels.append(panel)
             self.spectrum_plots.append((fft, mel))
 
-    def make_plot(self, parent, row, title, color):
-        self.label(parent, title, SCOPE, color, 10, "bold").grid(row=row, column=0, sticky="w", padx=(0, 5))
-        canvas = tk.Canvas(parent, width=100, height=60, background=SCOPE, highlightthickness=0)
+    def make_plot(self, parent, row, title):
+        ttk.Label(parent, text=title, style="Strong.TLabel").grid(row=row, column=0, sticky="w", padx=(0, GAP))
+        canvas = tk.Canvas(parent, width=100, height=60, highlightthickness=0)
         canvas.grid(row=row, column=1, sticky="nsew")
         canvas.bind("<Configure>", self.redraw)
         return canvas
 
+    def change_theme(self, _event=None):
+        self.theme.set(self.theme_choice.get())
+        self.redraw()
+
     def report(self, message, error=False):
-        self.status.configure(text=message, fg="#a33b49" if error else INK)
+        self.status.configure(text=message, style="Error.TLabel" if error else "Status.TLabel")
 
     def load_devices(self):
         try:
@@ -364,6 +363,7 @@ class MicScope:
     def update_comparison_layout(self):
         second = self.channels[1]
         self.compare_button.configure(text="Remove microphone" if self.compare else "Add microphone")
+        self.pitch_legend.configure(text="A solid  /  B dashed · Last 10 seconds" if self.compare else "Last 10 seconds")
         self.inputs.columnconfigure(1, weight=int(self.compare), uniform="input" if self.compare else "")
         self.graphs.rowconfigure(2, weight=int(self.compare), minsize=63 if self.compare else 0)
         self.frequency_page.columnconfigure(0, weight=1, uniform="frequency")

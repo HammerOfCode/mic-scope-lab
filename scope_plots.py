@@ -7,10 +7,7 @@ import numpy as np
 from spectrum import MIN_DB, hz_to_mel
 
 
-SCOPE = "#101e29"
-PLOT = "#0b1721"
-GRID = "#344c5d"
-AXIS = "#b1c6d4"
+from ui_theme import CHART_GRID, CHART_PLOT, CHART_TEXT
 MEL_COLOR_MIN_DB = -85
 MEL_COLOR_MAX_DB = -25
 MEL_COLOR_STOPS = (
@@ -29,16 +26,16 @@ def plot_axes(canvas, y_ticks, x_ticks, divisions, *, left=43, bottom=21):
     top = 11
     span = max(1, width - left - 13)
     depth = max(1, height - top - bottom)
-    canvas.create_rectangle(left, top, left + span, top + depth, fill=PLOT, outline="")
+    canvas.create_rectangle(left, top, left + span, top + depth, fill=CHART_PLOT, outline=CHART_GRID)
     for index in range(divisions + 1):
         x = left + span * index / divisions
-        canvas.create_line(x, top, x, top + depth, fill=GRID)
+        canvas.create_line(x, top, x, top + depth, fill=CHART_GRID)
     for fraction, text in y_ticks:
         y = top + fraction * depth
-        canvas.create_line(left, y, left + span, y, fill=GRID)
-        canvas.create_text(left - 6, y, anchor="e", text=text, fill=AXIS, font=("Segoe UI", 9))
+        canvas.create_line(left, y, left + span, y, fill=CHART_GRID)
+        canvas.create_text(left - 6, y, anchor="e", text=text, fill=CHART_TEXT, font=("Segoe UI", 9))
     for fraction, text, anchor in x_ticks:
-        canvas.create_text(left + fraction * span, height - 11, anchor=anchor, text=text, fill=AXIS,
+        canvas.create_text(left + fraction * span, height - 11, anchor=anchor, text=text, fill=CHART_TEXT,
                            font=("Segoe UI", 9))
     return left, top, span, depth
 
@@ -67,7 +64,7 @@ def hz_label(frequency):
     return f"{frequency:g}"
 
 
-def draw_fft(canvas, spectrum, frequency_limit, color, magnitude=None):
+def draw_fft(canvas, spectrum, frequency_limit, color, magnitude=None, dashed=False):
     x_ticks = [(fraction, hz_label(frequency_limit * fraction), anchor)
                for fraction, anchor in ((0, "w"), (0.25, "center"), (0.5, "center"),
                                         (0.75, "center"), (1, "e"))]
@@ -81,7 +78,7 @@ def draw_fft(canvas, spectrum, frequency_limit, color, magnitude=None):
         return
     x = left + span * spectrum.frequencies / frequency_limit
     y = top + depth * np.clip(magnitude / MIN_DB, 0, 1)
-    canvas.create_line(*np.column_stack((x, y)).ravel().tolist(), fill=color, width=1.25)
+    canvas.create_line(*np.column_stack((x, y)).ravel().tolist(), fill=color, width=1.25, dash=(5, 3) if dashed else ())
 
 
 def mel_ticks(frequency_limit):
@@ -105,3 +102,8 @@ def draw_mel_image(canvas, mel, axes):
     else:
         canvas.mel_image.configure(data=ppm, format="PPM")
     canvas.create_image(left, top, image=canvas.mel_image, anchor="nw")
+
+
+def draw_mel_key(canvas):
+    for x, (red, green, blue) in enumerate(MEL_PALETTE[np.linspace(0, 255, 64, dtype=int)]):
+        canvas.create_line(x, 0, x, 10, fill=f"#{red:02x}{green:02x}{blue:02x}")

@@ -13,7 +13,7 @@ The full untrimmed yell scored below the display threshold on the default half-s
 
 ## Run the samples
 
-In Mic Scope 1.7, select **Open WAV** and choose an example or select **Browse for WAV…**. The waveform, mel spectrogram, and event windows share the file timeline. Click a marker or select a result to see the FFT centered on that analysis window. Each marker spans the window that produced a score, so its edges can extend beyond the sound itself. This works with microphone capture off.
+In Mic Scope, select **Open WAV** and choose an example or select **Browse for WAV…**. The waveform, mel spectrogram, and event windows share the file timeline. Click a marker or select a result to see the FFT centered on that analysis window. Each marker spans the window that produced a score, so its edges can extend beyond the sound itself. This works with microphone capture off.
 
 For the command-line version, run from the repository root with NumPy, SciPy, and LiteRT installed:
 
