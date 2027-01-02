@@ -61,3 +61,5 @@ Use the official Windows x64 CPython 3.14.11 interpreter and the pinned Windows 
 The build copies only its declared inputs to a new private directory under `%LOCALAPPDATA%\MicScopeLab`, verifies the model digest, and installs the exact wheel versions and hashes in [release-requirements.lock](release-requirements.lock). It tests the packaged model locally and writes a SHA-256 checksum and CycloneDX inventory beside the executable. The inventory distinguishes packages installed in the build environment from native files and the model embedded in the executable.
 
 For external distribution, give the build script the approved **SigningThumbprint** and **TimestampServer**. The script checks that the certificate has a private key and that Windows verifies the publisher signature and timestamp. Distribute only the verified signed executable, checksum, and inventory through the approved release channel. Run Mic Scope as a standard user.
+
+We will soon update the repository to work on Linux
